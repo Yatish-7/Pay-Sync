@@ -1,0 +1,86 @@
+# ==========================================
+# PaySync - Repository Root .gitignore
+# ==========================================
+
+# ----- Eclipse / STS workspace -----
+.metadata/
+*.lock
+RemoteSystemsTempFiles/
+.recommenders/
+.sts4-cache/
+
+# ----- Java / Maven (Backend) -----
+**/target/
+**/build/
+*.class
+*.jar
+*.war
+dependency-reduced-pom.xml
+
+# Allow Maven Wrapper JAR
+!**/.mvn/
+!**/.mvn/wrapper/
+!**/.mvn/wrapper/maven-wrapper.jar
+
+# ----- Node / React / Vite (Frontend) -----
+**/node_modules/
+**/dist/
+**/dist-ssr/
+**/.vite/
+*.local
+
+# npm / yarn / pnpm logs
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# ----- Environment Variables & Secrets -----
+.env
+.env.*
+!.env.example
+!**/.env.example
+
+# Spring Boot secret configuration
+**/application-local.properties
+**/application-secret.properties
+
+# Certificates and private keys
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+
+# ----- Logs -----
+*.log
+logs/
+
+# ----- IDE / Editors -----
+.idea/
+*.iml
+*.iws
+*.ipr
+.vscode/*
+!.vscode/extensions.json
+
+.classpath
+.project
+.settings/
+.factorypath
+.apt_generated/
+.springBeans
+
+# ----- Operating System -----
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ----- Netlify -----
+.netlify/
+
+# ----- Temporary files -----
+*.tmp
+*.temp
+*.swp
+*.bak
