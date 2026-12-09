@@ -11,8 +11,8 @@ COPY mvnw .
 RUN chmod +x mvnw
 
 RUN ./mvnw -B -DskipTests clean package \
-    && test -f target/PaySync.war \
-    && cp target/PaySync.war /app/application.war
+    && test -f target/PaySync-0.0.1-SNAPSHOT.war \
+    && cp target/PaySync-0.0.1-SNAPSHOT.war /app/application.war
 
 FROM eclipse-temurin:21-jre
 
