@@ -8,7 +8,16 @@ import SheetGrid from '../components/SheetGrid';
 import AppHeader from '../components/AppHeader';
 import Footer from '../components/Footer';
 import StatCard from '../components/StatCard';
-import { analyzeBooks, analyzeGrid, formatAmount, safeParseGrid } from '../utils/analytics';
+import {
+  analyzeBooks,
+  analyzeGrid,
+  formatAmount,
+  formatMoney,
+  safeParseGrid,
+  findCreditCol,
+  findPaidCol,
+} from '../utils/analytics';
+import { parseAmount, detectCurrency } from '../utils/formula';
 
 const LAST_UPDATED_COLUMN = 'Last Updated';
 const ACTION_COLUMN = 'Action';
@@ -18,17 +27,16 @@ const EMPTY_GRID = {
     'S No.',
     'Date Physical',
     'Date',
-    'Consultant Names',
     'Amount Received From',
+    'Account Credit To',
     'Amount Credit',
     'Amount Paid To',
     'Paid Amount',
     'Remarks',
-    '',
     LAST_UPDATED_COLUMN,
     ACTION_COLUMN,
   ],
-  rows: Array.from({ length: 6 }, () => Array(12).fill('')),
+  rows: Array.from({ length: 6 }, () => Array(11).fill('')),
   deleted: [],
 };
 
@@ -660,7 +668,7 @@ export default function DashboardPage() {
 }
 
 function OverviewView({ analytics, onOpen, onNew }) {
-  const { totals, perBook } = analytics;
+  const { totals, perBook, currency } = analytics;
   const [bookQuery, setBookQuery] = useState('');
   const bq = bookQuery.trim().toLowerCase();
   const shownBooks = bq
@@ -688,11 +696,11 @@ function OverviewView({ analytics, onOpen, onNew }) {
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
         <StatCard label="Books" value={totals.books} icon="📚" accent="brand" />
         <StatCard label="Records" value={formatAmount(totals.records)} icon="🧾" accent="slate" />
-        <StatCard label="Total Credit" value={formatAmount(totals.credit)} icon="＋" accent="brand" />
-        <StatCard label="Total Paid" value={formatAmount(totals.paid)} icon="✓" accent="green" />
+        <StatCard label="Total Credit" value={formatMoney(totals.credit, currency)} icon="＋" accent="brand" />
+        <StatCard label="Total Paid" value={formatMoney(totals.paid, currency)} icon="✓" accent="green" />
         <StatCard
           label="In Hand"
-          value={formatAmount(totals.balance)}
+          value={formatMoney(totals.balance, currency)}
           icon="●"
           accent={totals.balance > 0.0001 ? 'amber' : 'green'}
         />
@@ -806,13 +814,13 @@ function OverviewView({ analytics, onOpen, onNew }) {
                   <div>
                     <p className="text-[10px] uppercase tracking-wide text-slate-400 font-bold">Credit</p>
                     <p className="text-sm font-bold text-slate-800 tabular-nums mt-0.5">
-                      {formatAmount(b.credit)}
+                      {formatMoney(b.credit, b.currency)}
                     </p>
                   </div>
                   <div>
                     <p className="text-[10px] uppercase tracking-wide text-slate-400 font-bold">Paid</p>
                     <p className="text-sm font-bold text-slate-800 tabular-nums mt-0.5">
-                      {formatAmount(b.paid)}
+                      {formatMoney(b.paid, b.currency)}
                     </p>
                   </div>
                   <div>
@@ -822,7 +830,7 @@ function OverviewView({ analytics, onOpen, onNew }) {
                         b.balance > 0.0001 ? 'text-amber-600' : 'text-slate-400'
                       }`}
                     >
-                      {formatAmount(b.balance)}
+                      {formatMoney(b.balance, b.currency)}
                     </p>
                   </div>
                 </div>
@@ -850,11 +858,11 @@ function BookDetailView({ stats, grid, onGridChange, currentUser, gridKey, readO
     <div className="space-y-5 animate-fadeUp">
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         <StatCard label="Records" value={formatAmount(stats.records)} icon="🧾" accent="slate" />
-        <StatCard label="Amount Credit" value={formatAmount(stats.credit)} icon="＋" accent="brand" />
-        <StatCard label="Paid Amount" value={formatAmount(stats.paid)} icon="✓" accent="green" />
+        <StatCard label="Amount Credit" value={formatMoney(stats.credit, stats.currency)} icon="＋" accent="brand" />
+        <StatCard label="Paid Amount" value={formatMoney(stats.paid, stats.currency)} icon="✓" accent="green" />
         <StatCard
           label="In Hand"
-          value={formatAmount(stats.balance)}
+          value={formatMoney(stats.balance, stats.currency)}
           icon="●"
           accent={stats.balance > 0.0001 ? 'amber' : 'green'}
         />
@@ -885,7 +893,7 @@ const RECORD_COLUMNS = [
 ];
 
 const toNumber = (v) => {
-  const n = parseFloat(String(v ?? '').replace(/,/g, ''));
+  const n = parseAmount(v);
   return Number.isNaN(n) ? 0 : n;
 };
 
@@ -894,15 +902,13 @@ function recordColIndexes(columns) {
   const find = (pred) => columns.findIndex((c) => pred(lc(c)));
   let date = columns.findIndex((c) => lc(c) === 'date');
   if (date === -1) date = find((n) => n.includes('date'));
-  let paid = find((n) => n === 'paid amount' || n.startsWith('paid'));
-  if (paid === -1) paid = find((n) => n.includes('paid') && !n.includes('paid to'));
   return {
     person: find((n) => n.includes('consultant')),
     date,
     receivedFrom: find((n) => n.includes('received')),
-    credit: find((n) => n.includes('credit')),
+    credit: findCreditCol(columns),
     paidTo: find((n) => n.includes('paid to')),
-    paid,
+    paid: findPaidCol(columns),
     remarks: find((n) => n.includes('remark')),
   };
 }
@@ -910,6 +916,19 @@ function recordColIndexes(columns) {
 function RecordsView({ books, onOpenBook }) {
   const [search, setSearch] = useState('');
   const [colFilters, setColFilters] = useState({});
+
+  const currency = useMemo(() => {
+    for (const b of books) {
+      const grid = safeParseGrid(b.gridData);
+      const cols = grid.columns || [];
+      const ix = recordColIndexes(cols);
+      for (const row of grid.rows || []) {
+        const c = detectCurrency(row[ix.credit]) || detectCurrency(row[ix.paid]);
+        if (c) return c;
+      }
+    }
+    return '';
+  }, [books]);
 
   const records = useMemo(() => {
     const out = [];
@@ -1000,11 +1019,11 @@ function RecordsView({ books, onOpenBook }) {
 
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
         <StatCard label="Records" value={formatAmount(filtered.length)} icon="🧾" accent="slate" />
-        <StatCard label="Total Credit" value={formatAmount(totals.credit)} icon="＋" accent="brand" />
-        <StatCard label="Total Paid" value={formatAmount(totals.paid)} icon="✓" accent="green" />
+        <StatCard label="Total Credit" value={formatMoney(totals.credit, currency)} icon="＋" accent="brand" />
+        <StatCard label="Total Paid" value={formatMoney(totals.paid, currency)} icon="✓" accent="green" />
         <StatCard
           label="In Hand"
-          value={formatAmount(totals.inHand)}
+          value={formatMoney(totals.inHand, currency)}
           icon="●"
           accent={totals.inHand > 0.0001 ? 'amber' : 'green'}
         />
@@ -1093,18 +1112,18 @@ function RecordsView({ books, onOpenBook }) {
                 <td className="px-4 py-2 text-slate-800">{r.person}</td>
                 <td className="px-4 py-2 text-slate-600">{r.receivedFrom}</td>
                 <td className="px-4 py-2 text-right tabular-nums text-slate-700">
-                  {r.credit ? formatAmount(r.credit) : ''}
+                  {r.credit ? formatMoney(r.credit, currency) : ''}
                 </td>
                 <td className="px-4 py-2 text-slate-600">{r.paidTo}</td>
                 <td className="px-4 py-2 text-right tabular-nums text-slate-700">
-                  {r.paid ? formatAmount(r.paid) : ''}
+                  {r.paid ? formatMoney(r.paid, currency) : ''}
                 </td>
                 <td
                   className={`px-4 py-2 text-right tabular-nums font-medium ${
                     r.inHand > 0.0001 ? 'text-amber-600' : 'text-slate-500'
                   }`}
                 >
-                  {formatAmount(r.inHand)}
+                  {formatMoney(r.inHand, currency)}
                 </td>
                 <td className="px-4 py-2 text-slate-500">{r.remarks}</td>
               </tr>
@@ -1114,10 +1133,10 @@ function RecordsView({ books, onOpenBook }) {
                 <td className="px-4 py-2" colSpan={4}>
                   Totals ({filtered.length})
                 </td>
-                <td className="px-4 py-2 text-right tabular-nums">{formatAmount(totals.credit)}</td>
+                <td className="px-4 py-2 text-right tabular-nums">{formatMoney(totals.credit, currency)}</td>
                 <td className="px-4 py-2" />
-                <td className="px-4 py-2 text-right tabular-nums">{formatAmount(totals.paid)}</td>
-                <td className="px-4 py-2 text-right tabular-nums">{formatAmount(totals.inHand)}</td>
+                <td className="px-4 py-2 text-right tabular-nums">{formatMoney(totals.paid, currency)}</td>
+                <td className="px-4 py-2 text-right tabular-nums">{formatMoney(totals.inHand, currency)}</td>
                 <td className="px-4 py-2" />
               </tr>
             )}

@@ -221,11 +221,37 @@ function createParser(tokens, resolveCell, resolveRange) {
  * Resolve one cell to a number, evaluating formulas recursively.
  * `visited` guards against circular references.
  */
+/**
+ * Parse a cell/value into a number, tolerant of currency symbols and grouping:
+ * "₹5,00,000.00", "$1,000", "Rs. 250", "1 00 000" all become real numbers.
+ * Returns NaN when there is no number.
+ */
+export function parseAmount(text) {
+  if (text === null || text === undefined) return NaN;
+  const cleaned = String(text)
+    .replace(/[₹$€£¥]/g, '') // currency symbols
+    .replace(/\b(?:rs|inr|usd|eur|gbp)\b\.?/gi, '') // currency codes
+    .replace(/[,\s]/g, '') // thousands separators / spaces
+    .trim();
+  if (cleaned === '' || cleaned === '-' || cleaned === '.') return NaN;
+  return parseFloat(cleaned);
+}
+
+/** Returns the currency symbol present in a value, or '' if none. */
+export function detectCurrency(text) {
+  const s = String(text ?? '');
+  if (s.includes('₹') || /\b(?:inr|rs)\b/i.test(s)) return '₹';
+  if (s.includes('$') || /\busd\b/i.test(s)) return '$';
+  if (s.includes('€')) return '€';
+  if (s.includes('£')) return '£';
+  return '';
+}
+
 function cellNumber(grid, r, c, visited) {
   const raw = getRaw(grid, r, c).trim();
   if (raw === '') return 0;
   if (!raw.startsWith('=')) {
-    const n = parseFloat(raw.replace(/,/g, ''));
+    const n = parseAmount(raw);
     return Number.isNaN(n) ? 0 : n;
   }
   const key = `${r}:${c}`;

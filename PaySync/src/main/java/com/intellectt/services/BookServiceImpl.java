@@ -26,17 +26,23 @@ import org.springframework.web.server.ResponseStatusException;
 @Service
 public class BookServiceImpl implements BookService {
 
+    private static final org.slf4j.Logger log =
+            org.slf4j.LoggerFactory.getLogger(BookServiceImpl.class);
+
+    // Default template for new books (mirrors the shared "Cash Payments" sheet).
+    // Columns: S No., Date Physical, Date, Amount Received From, Account Credit To,
+    // Amount Credit, Amount Paid To, Paid Amount, Remarks, Last Updated, Action.
     private static final String DEFAULT_GRID =
-            "{\"columns\":[\"S No.\",\"Date Physical\",\"Date\",\"Consultant Names\","
-            + "\"Amount Received From\",\"Amount Credit\",\"Amount Paid To\",\"Paid Amount\","
-            + "\"Remarks\",\"\",\"Last Updated\",\"Action\"],"
+            "{\"columns\":[\"S No.\",\"Date Physical\",\"Date\",\"Amount Received From\","
+            + "\"Account Credit To\",\"Amount Credit\",\"Amount Paid To\",\"Paid Amount\","
+            + "\"Remarks\",\"Last Updated\",\"Action\"],"
             + "\"rows\":["
-            + "[\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\"],"
-            + "[\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\"],"
-            + "[\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\"],"
-            + "[\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\"],"
-            + "[\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\"],"
-            + "[\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\"]],"
+            + "[\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\"],"
+            + "[\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\"],"
+            + "[\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\"],"
+            + "[\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\"],"
+            + "[\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\"],"
+            + "[\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\",\"\"]],"
             + "\"deleted\":[]}";
 
     private final BookRepository bookRepository;
@@ -161,7 +167,9 @@ public class BookServiceImpl implements BookService {
         book.setLastUpdatedBy(updatedBy);
         book.setCreatedAt(now);
         book.setUpdatedAt(now);
-        return build(bookRepository.save(book), ownerId, false);
+        Book saved = bookRepository.save(book);
+        log.info("Book created: id={} name='{}' owner={}", saved.getId(), saved.getName(), ownerId);
+        return build(saved, ownerId, false);
     }
 
     @Override
@@ -173,6 +181,7 @@ public class BookServiceImpl implements BookService {
         }
         book.setLastUpdatedBy(updatedBy);
         book.setUpdatedAt(LocalDateTime.now());
+        log.info("Book updated: id={} name='{}' by user={}", book.getId(), book.getName(), userId);
         return build(bookRepository.save(book), userId, isAdmin);
     }
 
@@ -181,6 +190,7 @@ public class BookServiceImpl implements BookService {
         Book book = requireManage(id, userId, isAdmin);
         bookAccessRepository.deleteByBookId(book.getId());
         bookRepository.delete(book);
+        log.info("Book deleted: id={} name='{}' by user={}", book.getId(), book.getName(), userId);
     }
 
     @Override
@@ -189,6 +199,7 @@ public class BookServiceImpl implements BookService {
         book.setGridData(excelService.parseToGridJson(file));
         book.setLastUpdatedBy(updatedBy);
         book.setUpdatedAt(LocalDateTime.now());
+        log.info("Book import saved: id={} name='{}' by user={}", book.getId(), book.getName(), userId);
         return build(bookRepository.save(book), userId, isAdmin);
     }
 
@@ -243,6 +254,7 @@ public class BookServiceImpl implements BookService {
             access.setCreatedAt(LocalDateTime.now());
         }
         bookAccessRepository.save(access);
+        log.info("Access set: book={} user={} level={} by user={}", bookId, targetUserId, normalized, userId);
     }
 
     // --- Helpers ----------------------------------------------------------

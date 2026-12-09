@@ -35,6 +35,9 @@ import org.springframework.web.server.ResponseStatusException;
 @Service
 public class ExcelServiceImpl implements ExcelService {
 
+    private static final org.slf4j.Logger log =
+            org.slf4j.LoggerFactory.getLogger(ExcelServiceImpl.class);
+
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     @Override
@@ -42,16 +45,22 @@ public class ExcelServiceImpl implements ExcelService {
         if (file == null || file.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "No file provided");
         }
-        String name = file.getOriginalFilename() == null
-                ? "" : file.getOriginalFilename().toLowerCase();
+        String original = file.getOriginalFilename() == null ? "" : file.getOriginalFilename();
+        String name = original.toLowerCase();
+        log.info("Import: parsing '{}' ({} bytes, type={})", original, file.getSize(), file.getContentType());
         try {
             List<List<String>> table = name.endsWith(".csv")
                     ? parseCsv(file.getInputStream())
                     : parseExcel(file.getInputStream());
-            return toGridJson(table);
+            String grid = toGridJson(table);
+            int rows = table.isEmpty() ? 0 : table.size() - 1;
+            int cols = table.isEmpty() ? 0 : table.get(0).size();
+            log.info("Import: parsed '{}' -> {} columns, {} data rows", original, cols, rows);
+            return grid;
         } catch (ResponseStatusException ex) {
             throw ex;
         } catch (Exception ex) {
+            log.error("Import failed for '{}': {}", original, ex.getMessage(), ex);
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST, "Could not read file: " + ex.getMessage());
         }

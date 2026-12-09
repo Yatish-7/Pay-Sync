@@ -19,6 +19,9 @@ import org.springframework.web.server.ResponseStatusException;
 @Service
 public class AuthServiceImpl implements AuthService {
 
+    private static final org.slf4j.Logger log =
+            org.slf4j.LoggerFactory.getLogger(AuthServiceImpl.class);
+
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
@@ -62,24 +65,29 @@ public class AuthServiceImpl implements AuthService {
     @Override
     public AuthResponse login(LoginRequest request) {
         String key = request.getEmail() == null ? "" : request.getEmail().trim().toLowerCase();
+        log.info("Login attempt for '{}'", key);
         checkRateLimit(key);
 
         var userOpt = userRepository.findByEmail(request.getEmail().trim());
         if (userOpt.isEmpty()) {
             recordFailure(key);
+            log.warn("Login failed (no such user) for '{}'", key);
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid email or password");
         }
         User user = userOpt.get();
 
         if (!user.isEnabled()) {
+            log.warn("Login blocked (disabled account) for '{}'", key);
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Account is disabled");
         }
         if (!passwordEncoder.matches(request.getPassword(), user.getPassword())) {
             recordFailure(key);
+            log.warn("Login failed (bad password) for '{}'", key);
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Invalid email or password");
         }
 
         loginAttempts.remove(key); // success clears the counter
+        log.info("Login success for '{}' (role={})", key, user.getRole());
 
         // Identity (token subject, audit, row stamps) is the email.
         String token = jwtService.generateToken(user.getId(), user.getEmail(), user.getRole());

@@ -4,6 +4,8 @@ import {
   columnTotal,
   formatNumber,
   indexToColLetters,
+  parseAmount,
+  detectCurrency,
 } from '../utils/formula';
 
 const META_NAMES = ['action', 'last updated'];
@@ -128,8 +130,7 @@ export default function SheetGrid({ grid, onChange, currentUser, readOnly = fals
     }
   };
 
-  const isNumeric = (text) =>
-    text !== '' && !Number.isNaN(parseFloat(String(text).replace(/,/g, '')));
+  const isNumeric = (text) => text !== '' && !Number.isNaN(parseAmount(text));
 
   // Quick search across the whole sheet + per-column (Excel/Sheets-style) filters.
   const q = filter.trim().toLowerCase();
@@ -143,7 +144,7 @@ export default function SheetGrid({ grid, onChange, currentUser, readOnly = fals
     const v = String(value ?? '');
     const m = needle.match(/^(>=|<=|>|<|=)\s*(-?\d+(?:\.\d+)?)$/);
     if (m) {
-      const num = parseFloat(v.replace(/,/g, ''));
+      const num = parseAmount(v);
       if (Number.isNaN(num)) return false;
       const t = parseFloat(m[2]);
       if (m[1] === '>') return num > t;
@@ -171,15 +172,47 @@ export default function SheetGrid({ grid, onChange, currentUser, readOnly = fals
     setColFilters({});
   };
 
+  // Currency symbol detected anywhere in the sheet's data cells (for the Σ row).
+  const sheetCurrency = (() => {
+    for (const row of rows) {
+      for (let c = 0; c < row.length; c++) {
+        const cur = detectCurrency(row[c]);
+        if (cur) return cur;
+      }
+    }
+    return '';
+  })();
+
   const colTotal = (c) => {
     let t = 0;
     for (const r of visibleRows) {
-      const n = parseFloat(String(displayCell(grid, r, c)).replace(/,/g, ''));
+      const n = parseAmount(displayCell(grid, r, c));
       if (!Number.isNaN(n)) t += n;
     }
     return t;
   };
   const colHasNumeric = (c) => visibleRows.some((r) => isNumeric(displayCell(grid, r, c)));
+
+  // Only money columns get a Σ total — not S No., Date, or Remarks (even when a
+  // number happens to appear in them). A header must name an amount, and the
+  // party columns ("Amount Paid To" etc.) are excluded since they hold text.
+  const AMOUNT_HINTS = ['amount', 'credit', 'paid', 'debit', 'balance', 'due', 'total', 'price', 'cost'];
+  const isAmountColumn = (c) => {
+    const h = (grid.columns?.[c] || '').trim().toLowerCase();
+    if (!h) return false;
+    if (
+      h.includes('remark') ||
+      h.includes('date') ||
+      h.includes('name') ||
+      h.includes('action') ||
+      h.includes('updated') ||
+      h.startsWith('s no') ||
+      h.startsWith('sno')
+    ) {
+      return false;
+    }
+    return AMOUNT_HINTS.some((k) => h.includes(k));
+  };
 
   return (
     <div className="space-y-4">
@@ -348,14 +381,14 @@ export default function SheetGrid({ grid, onChange, currentUser, readOnly = fals
                 Σ
               </td>
               {columns.map((_, c) => {
-                const hasNumeric = !isMeta(c) && colHasNumeric(c);
-                const total = hasNumeric ? colTotal(c) : null;
+                const showTotal = !isMeta(c) && isAmountColumn(c) && colHasNumeric(c);
+                const total = showTotal ? colTotal(c) : null;
                 return (
                   <td
                     key={c}
                     className="border-t border-slate-200 bg-brand-50 px-2 py-1.5 text-right font-bold text-brand-800"
                   >
-                    {total !== null ? formatNumber(total) : ' '}
+                    {total !== null ? sheetCurrency + formatNumber(total) : ' '}
                   </td>
                 );
               })}
