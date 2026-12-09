@@ -1,8 +1,10 @@
+
 import axios from 'axios';
 
-// All requests go to the Spring Boot backend via the Vite proxy ("/api").
+// Use the deployed backend URL in production.
+// Use the Vite proxy during local development.
 const client = axios.create({
-  baseURL: '/api',
+  baseURL: import.meta.env.VITE_API_BASE_URL || '/api',
 });
 
 // Attach the JWT (if present) to every request.
@@ -14,7 +16,7 @@ client.interceptors.request.use((config) => {
   return config;
 });
 
-// On an expired/invalid token, clear it and send the user back to login.
+// Handle expired or invalid tokens.
 client.interceptors.response.use(
   (response) => response,
   (error) => {
