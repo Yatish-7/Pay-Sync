@@ -84,3 +84,8 @@ desktop.ini
 *.temp
 *.swp
 *.bak
+
+
+# Secrets
+secrets.properties
+**/secrets.properties
