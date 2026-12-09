@@ -1,23 +1,25 @@
 
-# Build stage
-FROM eclipse-temurin:21-jdk AS build
+FROM maven:3.9-eclipse-temurin-21 AS build
 
 WORKDIR /app
 
-COPY . .
+COPY pom.xml .
+COPY src ./src
+COPY .mvn ./.mvn
+COPY mvnw .
 
 RUN chmod +x mvnw
-RUN ./mvnw clean package -DskipTests
 
-# Runtime stage
+RUN ./mvnw -B -DskipTests clean package \
+    && test -f target/PaySync.war \
+    && cp target/PaySync.war /app/application.war
+
 FROM eclipse-temurin:21-jre
 
 WORKDIR /app
 
-COPY --from=build /app/target/*.war app.war
-
-ENV PORT=10000
+COPY --from=build /app/application.war /app/application.war
 
 EXPOSE 10000
 
-ENTRYPOINT ["sh", "-c", "java -Dserver.port=${PORT:-10000} -jar app.war"]
+ENTRYPOINT ["sh", "-c", "java -XX:MaxRAMPercentage=75.0 -Dserver.port=${PORT:-10000} -jar /app/application.war"]
